@@ -1126,6 +1126,12 @@ static int fit_refs_for_attention(int num_heads,
                                   int *ref_dims, int num_refs,
                                   int txt_seq)
 {
+#ifdef USE_METAL
+    /* The budget only applies when attention stores the full score matrix. */
+    if (iris_metal_available() && !iris_gpu_attention_materializes_scores())
+        return 0;
+#endif
+
     if (attention_bytes(num_heads, out_h, out_w,
                         ref_dims, num_refs, txt_seq) <= ATTENTION_MAX_BYTES)
         return 0;

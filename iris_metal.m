@@ -4512,19 +4512,25 @@ int iris_gpu_attention_bf16_native(iris_gpu_tensor_t out,
 /* MPSGraph SDPA (bf16) for long sequences.
  * Q/K/V expected in [seq, heads * head_dim] layout (bf16).
  */
+/* Native SDPA (flash attention) is preferred when available for long sequences:
+ * it never stores the [heads, seq_q, seq_k] score matrix. The manual path does.
+ * The manual path can be forced for debugging/regression comparisons by setting:
+ *   IRIS_USE_MANUAL_SDPA=1
+ */
+int iris_gpu_attention_materializes_scores(void) {
+    static int s_materializes = -1;
+    if (s_materializes < 0) {
+        int native_sdpa = [MPSGraph instancesRespondToSelector:
+            @selector(scaledDotProductAttentionWithQueryTensor:keyTensor:valueTensor:scale:name:)];
+        s_materializes = (getenv("IRIS_USE_MANUAL_SDPA") || !native_sdpa) ? 1 : 0;
+    }
+    return s_materializes;
+}
+
 static sdpa_graph_cache_t *get_sdpa_graph_cache(int seq_q, int seq_k, int num_heads,
                                                 int head_dim, float scale) {
     if (!NSClassFromString(@"MPSGraph")) {
         return NULL;
-    }
-
-    /* Prefer native SDPA (flash attention) when available for long sequences.
-     * Can be disabled for debugging/regression comparisons by setting:
-     *   IRIS_USE_MANUAL_SDPA=1
-     */
-    static int s_force_manual_sdpa = -1;
-    if (s_force_manual_sdpa < 0) {
-        s_force_manual_sdpa = getenv("IRIS_USE_MANUAL_SDPA") ? 1 : 0;
     }
 
     pthread_mutex_lock(&g_sdpa_graph_mutex);
@@ -4574,8 +4580,7 @@ static sdpa_graph_cache_t *get_sdpa_graph_cache(int seq_q, int seq_k, int num_he
 
         MPSGraphTensor *outTensor = nil;
 
-        if (!s_force_manual_sdpa &&
-            [graph respondsToSelector:@selector(scaledDotProductAttentionWithQueryTensor:keyTensor:valueTensor:scale:name:)]) {
+        if (!iris_gpu_attention_materializes_scores()) {
             /* Native SDPA is significantly more memory-efficient than materializing
              * the full [heads, seq_q, seq_k] score matrix for long sequences. */
             MPSGraphTensor *out = [graph scaledDotProductAttentionWithQueryTensor:qT

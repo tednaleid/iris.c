@@ -5,6 +5,7 @@ Usage: python3 run_test.py [--binary PATH] [--full]
 """
 
 import argparse
+import os
 import subprocess
 import sys
 import tempfile
@@ -57,12 +58,25 @@ TESTS = [
 # Full-only tests: these are slow and require visual inspection.
 FULL_TESTS = [
     {
+        "name": "1024x1024 img2img keeps the full-size reference (4 steps)",
+        "prompt": "A blue sports car parked on a rainy city street at night",
+        "seed": 99,
+        "steps": 4,
+        "width": 1024,
+        "height": 1024,
+        "reject_stderr": "reference image resized",
+        "visual_check": "a blue sports car on a rainy city street at night, "
+                        "output is 1024x1024",
+    },
+    {
         "name": "1024x1024 img2img with attention budget shrinking (4 steps)",
         "prompt": "A blue sports car parked on a rainy city street at night",
         "seed": 99,
         "steps": 4,
         "width": 1024,
         "height": 1024,
+        # The manual SDPA path materializes the score matrix, so the budget applies.
+        "env": {"IRIS_USE_MANUAL_SDPA": "1"},
         "expect_stderr": "reference image resized",
         "visual_check": "a blue sports car on a rainy city street at night, "
                         "output is 1024x1024",
@@ -141,7 +155,8 @@ def run_test(binary: str, test: dict, model_dir: str) -> tuple[bool, str]:
         cmd.extend(["-i", test["input"]])
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        env = {**os.environ, **test.get("env", {})}
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=env)
         if result.returncode != 0:
             return False, f"process exited with code {result.returncode}: {result.stderr}"
     except subprocess.TimeoutExpired:
@@ -165,6 +180,11 @@ def run_test(binary: str, test: dict, model_dir: str) -> tuple[bool, str]:
             if test["expect_stderr"] not in result.stderr:
                 return False, (f"expected '{test['expect_stderr']}' in "
                                f"stderr but not found")
+
+        if "reject_stderr" in test:
+            if test["reject_stderr"] in result.stderr:
+                return False, (f"unexpected '{test['reject_stderr']}' in "
+                               f"stderr")
 
         return True, f"output saved to {output_path}"
 
@@ -262,11 +282,10 @@ def main():
             continue
         print(f"    Step 1: Done ({ref_path})")
 
-        # Step 2: Run img2img with the reference — this should trigger
-        # the attention budget shrinking and print a resize note.
-        output_path = "/tmp/iris_test_img2img_1024.png"
-        print(f"    Step 2: Running img2img with attention budget "
-              f"shrinking (reference should be auto-resized)...")
+        # Step 2: Run img2img with the reference. Whether the reference is
+        # auto-resized depends on the attention path the test selects.
+        output_path = f"/tmp/iris_test_img2img_1024_{j}.png"
+        print(f"    Step 2: Running img2img with the 1024x1024 reference...")
         test_with_input = dict(test)
         test_with_input["input"] = ref_path
         test_with_input["output"] = output_path

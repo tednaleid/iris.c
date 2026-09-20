@@ -278,6 +278,12 @@ iris_gpu_tensor_t iris_gpu_linear_bf16_bf16out(iris_gpu_tensor_t x,
 iris_gpu_tensor_t iris_gpu_tensor_alloc_f16(size_t num_elements);
 
 /*
+ * Returns 1 when GPU attention stores the full [heads, seq_q, seq_k] score
+ * matrix (manual SDPA path), 0 when native SDPA is used and it does not.
+ */
+int iris_gpu_attention_materializes_scores(void);
+
+/*
  * BFloat16 MPS attention for bf16 GPU tensors.
  * Uses native MPSDataTypeBFloat16.
  * Q, K, V, out must all be bf16 tensors (is_f16 = 1).
