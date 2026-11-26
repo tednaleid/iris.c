@@ -291,14 +291,16 @@ static int attnblock_forward(float *out, const float *x,
             }
         }
 
-        /* Q @ K^T using BLAS: [HW, C] @ [C, HW] -> [HW, HW] */
-        iris_matmul_t(scores, q_t, k_t, spatial, ch, spatial);
+        /* Q @ K^T using BLAS: [HW, C] @ [C, HW] -> [HW, HW].
+         * CPU only: MPSMatrixMultiplication returns corrupt row blocks for
+         * some result sizes (e.g. 9604x9604) once other GPU work has run. */
+        iris_matmul_t_cpu(scores, q_t, k_t, spatial, ch, spatial);
 
         /* Softmax */
         iris_softmax(scores, spatial, spatial);
 
         /* scores @ V using BLAS: [HW, HW] @ [HW, C] -> [HW, C] */
-        iris_matmul(o_t, scores, v_t, spatial, spatial, ch);
+        iris_matmul_cpu(o_t, scores, v_t, spatial, spatial, ch);
 
         /* Transpose output back [HW, C] -> [C, HW] */
         for (int c = 0; c < ch; c++) {

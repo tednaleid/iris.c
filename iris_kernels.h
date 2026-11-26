@@ -64,6 +64,15 @@ void iris_matmul_t(float *C, const float *A, const float *B,
                    int M, int K, int N);
 
 /*
+ * CPU-only variants of iris_matmul and iris_matmul_t (BLAS or naive loop).
+ * They never dispatch to the GPU.
+ */
+void iris_matmul_cpu(float *C, const float *A, const float *B,
+                     int M, int K, int N);
+void iris_matmul_t_cpu(float *C, const float *A, const float *B,
+                       int M, int K, int N);
+
+/*
  * Linear layer: y = x @ W^T + b (if b != NULL)
  * x: [seq_len, in_dim], W: [out_dim, in_dim], b: [out_dim], y: [seq_len, out_dim]
  */

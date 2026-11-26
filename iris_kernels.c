@@ -135,6 +135,29 @@ void iris_axpy(float *a, float scale, const float *b, int n) {
  * Matrix Operations
  * ======================================================================== */
 
+void iris_matmul_cpu(float *C, const float *A, const float *B,
+                     int M, int K, int N) {
+    /* C[M,N] = A[M,K] @ B[K,N] */
+
+#ifdef USE_BLAS
+    cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans,
+                M, N, K,
+                1.0f, A, K, B, N,
+                0.0f, C, N);
+#else
+    /* Fallback: naive implementation */
+    for (int m = 0; m < M; m++) {
+        for (int n = 0; n < N; n++) {
+            float sum = 0.0f;
+            for (int k = 0; k < K; k++) {
+                sum += A[m * K + k] * B[k * N + n];
+            }
+            C[m * N + n] = sum;
+        }
+    }
+#endif
+}
+
 /* General matrix multiply C = A @ B. Routes to Metal GPU when the matrix
  * is large enough that GPU compute outweighs the CPU-GPU transfer cost,
  * otherwise falls back to BLAS sgemm or a naive triple loop. This is the
@@ -158,10 +181,17 @@ void iris_matmul(float *C, const float *A, const float *B,
     }
 #endif
 
+    iris_matmul_cpu(C, A, B, M, K, N);
+}
+
+void iris_matmul_t_cpu(float *C, const float *A, const float *B,
+                       int M, int K, int N) {
+    /* C[M,N] = A[M,K] @ B[N,K]^T */
+
 #ifdef USE_BLAS
-    cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans,
+    cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasTrans,
                 M, N, K,
-                1.0f, A, K, B, N,
+                1.0f, A, K, B, K,
                 0.0f, C, N);
 #else
     /* Fallback: naive implementation */
@@ -169,7 +199,7 @@ void iris_matmul(float *C, const float *A, const float *B,
         for (int n = 0; n < N; n++) {
             float sum = 0.0f;
             for (int k = 0; k < K; k++) {
-                sum += A[m * K + k] * B[k * N + n];
+                sum += A[m * K + k] * B[n * K + k];
             }
             C[m * N + n] = sum;
         }
@@ -195,23 +225,7 @@ void iris_matmul_t(float *C, const float *A, const float *B,
     }
 #endif
 
-#ifdef USE_BLAS
-    cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasTrans,
-                M, N, K,
-                1.0f, A, K, B, K,
-                0.0f, C, N);
-#else
-    /* Fallback: naive implementation */
-    for (int m = 0; m < M; m++) {
-        for (int n = 0; n < N; n++) {
-            float sum = 0.0f;
-            for (int k = 0; k < K; k++) {
-                sum += A[m * K + k] * B[n * K + k];
-            }
-            C[m * N + n] = sum;
-        }
-    }
-#endif
+    iris_matmul_t_cpu(C, A, B, M, K, N);
 }
 
 void iris_linear(float *y, const float *x, const float *W, const float *b,
