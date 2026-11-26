@@ -4737,6 +4737,19 @@ static linear_graph_cache_t *get_linear_graph_cache_bf16(int seq_len, int in_dim
     return entry;
 }
 
+/* MPSGraph's default optimization level prints "Failed to import MPS module"
+ * each time it compiles a native SDPA graph. Level 0 compiles it silently. */
+static MPSGraphExecutionDescriptor *sdpa_execution_descriptor(void) {
+    static MPSGraphExecutionDescriptor *s_descriptor = nil;
+    if (!s_descriptor) {
+        MPSGraphCompilationDescriptor *compilation = [MPSGraphCompilationDescriptor new];
+        compilation.optimizationLevel = MPSGraphOptimizationLevel0;
+        s_descriptor = [MPSGraphExecutionDescriptor new];
+        s_descriptor.compilationDescriptor = compilation;
+    }
+    return s_descriptor;
+}
+
 static int iris_gpu_attention_mpsgraph_bf16(iris_gpu_tensor_t out,
                                             iris_gpu_tensor_t Q, iris_gpu_tensor_t K, iris_gpu_tensor_t V,
                                             int seq_q, int seq_k, int num_heads, int head_dim, float scale) {
@@ -4791,7 +4804,7 @@ static int iris_gpu_attention_mpsgraph_bf16(iris_gpu_tensor_t out,
                                           feeds:feeds
                                targetOperations:nil
                               resultsDictionary:results
-                            executionDescriptor:nil];
+                            executionDescriptor:sdpa_execution_descriptor()];
         } @catch (NSException *exception) {
             return 0;
         }
